@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Shared Binder · Slapshot</title>
+<meta name="description" content="A hockey card binder shared from Slapshot.">
+<style>
+  :root { --bg:#0b0f17; --panel:#151a24; --edge:#3a4150; --text:#f2f4f8; --muted:#9aa3b2; --red:#e0282e; --amber:#ffb81f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  .board { background: linear-gradient(#2b2b2b, #121212); border: 2px solid var(--edge); border-radius: 14px;
+           padding: 18px 16px 16px; position: relative; overflow: hidden; }
+  .board::before { content:""; position:absolute; inset:0 0 auto 0; height:5px; background:var(--red); }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0; }
+  h1 { margin: 4px 0 2px; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
+  .owner { color: var(--muted); margin: 0; }
+  .count { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 800; font-size: 28px;
+           color: var(--red); text-shadow: 0 0 8px rgba(255,56,41,.7); background:#000; border-radius:6px;
+           padding: 2px 12px; display:inline-block; margin-top: 10px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 20px; }
+  .card { background: var(--panel); border: 1px solid #262c38; border-radius: 12px; overflow: hidden; display:flex; flex-direction:column; }
+  .photo { aspect-ratio: 5 / 7; background: #0f131b; display:flex; align-items:center; justify-content:center;
+           color:#4a5262; font-size: 13px; }
+  .photo img { width:100%; height:100%; object-fit: cover; display:block; }
+  .info { padding: 10px; display:flex; flex-direction:column; gap: 4px; }
+  .player { font-weight: 700; overflow-wrap: anywhere; }
+  .set { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top: 4px; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background:#232a37; color: var(--text); }
+  .tag.sale { background: rgba(255,184,31,.15); color: var(--amber); }
+  .message { text-align:center; color: var(--muted); padding: 48px 16px; }
+  footer { margin-top: 32px; text-align: center; color: var(--muted); font-size: 13px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <section class="board" aria-live="polite">
+    <p class="eyebrow" id="eyebrow">Slapshot binder</p>
+    <h1 id="title">Loading…</h1>
+    <p class="owner" id="owner"></p>
+    <div class="count" id="count" hidden></div>
+  </section>
+  <div class="grid" id="grid"></div>
+  <p class="message" id="message" hidden></p>
+  <footer>
+    <span id="footer">Shared from Slapshot, Canada's hockey card binder.</span>
+    · <a href="privacy.html" id="privacy">Privacy</a>
+  </footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  // Slapshot's server (Supabase, Canada). The publishable key is meant to be public: the server only
+  // returns a binder to someone holding its link, and only what the owner chose to share.
+  const SERVER = "https://estjvprokpdzzgpzrjly.supabase.co";
+  const KEY = "sb_publishable_YbXDzhGk0ljMX5SqM4hraQ_8tJJJL5i";
+  const headers = { apikey: KEY };
+
+  const fr = (navigator.language || "").toLowerCase().startsWith("fr");
+  const t = fr ? {
+    eyebrow: "Classeur Slapshot", loading: "Chargement…", cards: n => `${n} carte${n === 1 ? "" : "s"}`,
+    by: (name, city) => `Partagé par ${name} · ${city}`, noPhoto: "Pas de photo",
+    missing: "Ce lien ne fonctionne plus. Le propriétaire a peut-être réinitialisé le lien ou rendu le classeur privé.",
+    failed: "Impossible de charger ce classeur pour le moment. Réessayez dans un instant.",
+    empty: "Ce classeur est vide pour l'instant.", forSale: p => `À vendre ${p}`, forTrade: "À échanger",
+    rookie: "Recrue", owners: "Estimation du propriétaire", footer: "Partagé depuis Slapshot, le classeur de cartes de hockey du Canada.",
+    privacy: "Confidentialité", card: "Carte", title: "Classeur partagé · Slapshot"
+  } : {
+    eyebrow: "Slapshot binder", loading: "Loading…", cards: n => `${n} card${n === 1 ? "" : "s"}`,
+    by: (name, city) => `Shared by ${name} · ${city}`, noPhoto: "No photo",
+    missing: "This link doesn't work any more. The owner may have reset the link or made the binder private.",
+    failed: "This binder couldn't be loaded right now. Try again in a moment.",
+    empty: "This binder is empty for now.", forSale: p => `For sale ${p}`, forTrade: "For trade",
+    rookie: "Rookie", owners: "Owner's estimate", footer: "Shared from Slapshot, Canada's hockey card binder.",
+    privacy: "Privacy", card: "Card", title: "Shared Binder · Slapshot"
+  };
+  document.documentElement.lang = fr ? "fr" : "en";
+  document.title = t.title;
+  const $ = id => document.getElementById(id);
+  $("eyebrow").textContent = t.eyebrow;
+  $("title").textContent = t.loading;
+  $("footer").textContent = t.footer;
+  $("privacy").textContent = t.privacy;
+
+  const money = value => new Intl.NumberFormat(fr ? "fr-CA" : "en-CA",
+    { style: "currency", currency: "CAD", maximumFractionDigits: Number.isInteger(value) ? 0 : 2 }).format(value);
+
+  function show(message) {
+    $("title").textContent = t.eyebrow;
+    $("message").textContent = message;
+    $("message").hidden = false;
+  }
+
+  // Everything from the server is put on the page as text, never as HTML.
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+
+  function grade(condition) {
+    if (!condition || typeof condition !== "object") return null;
+    const slab = condition.slabbed && condition.slabbed._0;
+    if (slab && slab.company && slab.grade != null) return `${slab.company} ${slab.grade}`;
+    if (condition.selfGraded) return t.owners;
+    return null;
+  }
+
+  async function loadPhoto(path, holder) {
+    if (typeof path !== "string" || !/^[0-9a-f-]{36}\/[A-Za-z0-9-]+\.jpg$/.test(path)) return;
+    try {
+      const response = await fetch(`${SERVER}/storage/v1/object/authenticated/card-photos/${path}`, { headers });
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) return;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = URL.createObjectURL(blob);
+      holder.replaceChildren(img);
+    } catch (_) { /* keep the placeholder */ }
+  }
+
+  async function load() {
+    const token = decodeURIComponent(location.hash.slice(1));
+    if (!/^[A-Za-z0-9]{12,64}$/.test(token)) { show(t.missing); return; }
+    let data;
+    try {
+      const response = await fetch(`${SERVER}/rest/v1/rpc/shared_binder`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ token })
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      data = await response.json();
+    } catch (_) { show(t.failed); return; }
+    if (!data || !data.binder) { show(t.missing); return; }
+
+    const owner = data.owner || {};
+    $("title").textContent = data.binder.name || t.eyebrow;
+    $("owner").textContent = t.by(owner.display_name || "", owner.city || "");
+    const cards = Array.isArray(data.cards) ? data.cards : [];
+    const total = cards.reduce((sum, c) => sum + (Number(c.quantity) || 1), 0);
+    $("count").textContent = t.cards(total);
+    $("count").hidden = false;
+    if (cards.length === 0) { show(t.empty); $("title").textContent = data.binder.name || t.eyebrow; return; }
+
+    const details = new Map((Array.isArray(data.custom_cards) ? data.custom_cards : []).map(c => [c.id, c]));
+    const grid = $("grid");
+    for (const card of cards) {
+      const info = details.get(card.catalogue_card_id);
+      const item = el("article", "card");
+      const photo = el("div", "photo", t.noPhoto);
+      item.append(photo);
+      const body = el("div", "info");
+      body.append(el("div", "player", info ? info.player : t.card));
+      if (info) {
+        let set = `${info.season} ${info.manufacturer} ${info.set_name} #${info.number}`;
+        if (info.parallel) set += ` · ${info.parallel}`;
+        if (card.serial_number) set += ` · ${card.serial_number}`;
+        body.append(el("div", "set", set));
+      }
+      const tags = el("div", "tags");
+      if (info && info.is_rookie) tags.append(el("span", "tag", t.rookie));
+      const g = grade(card.condition);
+      if (g) tags.append(el("span", "tag", g));
+      if (card.quantity > 1) tags.append(el("span", "tag", `×${card.quantity}`));
+      const price = card.listing && Number(card.listing.askingPriceCAD);
+      if (card.status === "sell") tags.append(el("span", "tag sale", t.forSale(price > 0 ? money(price) : "")));
+      if (card.status === "trade") tags.append(el("span", "tag sale", t.forTrade));
+      if (tags.childElementCount) body.append(tags);
+      item.append(body);
+      grid.append(item);
+      loadPhoto(card.front_photo_path, photo);
+    }
+  }
+
+  load();
+  window.addEventListener("hashchange", () => location.reload());
+})();
+</script>
+</body>
+</html>
