@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Parent approval · Slapshot</title>
+<meta name="description" content="Approve or decline a teen's Slapshot account.">
+<style>
+  :root { --bg:#0b0f17; --panel:#151a24; --edge:#3a4150; --text:#f2f4f8; --muted:#9aa3b2; --red:#e0282e; --green:#2fbf71; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 24px 16px 48px; }
+  .board { background: linear-gradient(#2b2b2b, #121212); border: 2px solid var(--edge); border-radius: 14px;
+           padding: 20px 18px; position: relative; overflow: hidden; }
+  .board::before { content:""; position:absolute; inset:0 0 auto 0; height:5px; background:var(--red); }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0; }
+  h1 { margin: 6px 0 12px; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
+  ul { padding-left: 20px; margin: 12px 0; }
+  li { margin: 6px 0; }
+  .status { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid #262c38; }
+  .status.approved { border-color: var(--green); }
+  .buttons { display:flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  button { font: inherit; font-weight: 600; border-radius: 10px; padding: 12px 18px; cursor: pointer; border: 1px solid var(--edge);
+           background: var(--panel); color: var(--text); min-height: 48px; }
+  button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  .muted { color: var(--muted); font-size: 15px; }
+  footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 13px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <section class="board" aria-live="polite">
+    <p class="eyebrow" id="eyebrow">Slapshot · Parent approval</p>
+    <h1 id="title">Loading…</h1>
+    <div id="body"></div>
+    <p class="status" id="status" hidden></p>
+    <div class="buttons" id="buttons"></div>
+    <p class="muted" id="note" hidden></p>
+  </section>
+  <footer>
+    <a href="privacy.html" id="privacy">Privacy</a> · <a href="community-rules.html" id="rules">Community Rules</a>
+    · <a href="mailto:jimmy@askjimmy.ca">jimmy@askjimmy.ca</a>
+  </footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  // Slapshot's server (Supabase). The publishable key is meant to be public: the server only answers
+  // someone holding the code from the email, and only with the teen's display name.
+  const SERVER = "https://estjvprokpdzzgpzrjly.supabase.co";
+  const KEY = "sb_publishable_YbXDzhGk0ljMX5SqM4hraQ_8tJJJL5i";
+
+  const fr = (navigator.language || "").toLowerCase().startsWith("fr");
+  const t = fr ? {
+    eyebrow: "Slapshot · Approbation parentale", loading: "Chargement…",
+    title: n => `${n} aimerait échanger des cartes de hockey sur Slapshot`,
+    intro: n => `${n} a indiqué votre courriel comme parent ou tuteur. Jusqu'à votre approbation, son compte sert seulement à ranger ses cartes.`,
+    ifApproved: "Si vous approuvez :",
+    points: [
+      "Il pourra échanger avec d'autres ados, des adultes dont l'identité est vérifiée et des boutiques de cartes vérifiées. Les autres adultes ne voient pas son compte.",
+      "Les messages passent par des filtres plus stricts et ne peuvent pas contenir de photos.",
+      "Les lieux de rencontre exacts ne sont jamais partagés. Les échanges se font en personne, idéalement dans une boutique de cartes; rien n'est payé dans l'application.",
+      "Vous pouvez retirer votre approbation n'importe quand avec ce même lien."
+    ],
+    approve: "J'approuve", decline: "Je refuse", withdraw: "Retirer mon approbation", approveAgain: "Approuver",
+    pending: "En attente de votre réponse.",
+    approved: "Vous avez approuvé ce compte. Merci!",
+    declined: "Vous avez refusé ce compte. Il sert seulement à ranger des cartes.",
+    confirmWithdraw: "Retirer votre approbation? Le compte ne pourra plus échanger.",
+    missing: "Ce lien ne fonctionne plus. L'ado a peut-être envoyé un nouveau lien, qui remplace celui-ci.",
+    failed: "Impossible de charger la page pour le moment. Réessayez dans un instant.",
+    note: "Vous ne connaissez pas cette personne? Ignorez simplement ce courriel, ou écrivez-nous.",
+    privacy: "Confidentialité", rules: "Règles de la communauté", pageTitle: "Approbation parentale · Slapshot"
+  } : {
+    eyebrow: "Slapshot · Parent approval", loading: "Loading…",
+    title: n => `${n} would like to trade hockey cards on Slapshot`,
+    intro: n => `${n} gave your email as their parent or guardian. Until you approve, their account is only for keeping track of their cards.`,
+    ifApproved: "If you approve:",
+    points: [
+      "They can trade with other teens, ID-verified adults and verified card shops. Other adults can't see their account.",
+      "Messages go through stricter filters and can't include photos.",
+      "Exact meetup spots are never shared. Trades happen in person, ideally at a card shop; nothing is paid in the app.",
+      "You can withdraw your approval at any time with this same link."
+    ],
+    approve: "I approve", decline: "I don't approve", withdraw: "Withdraw my approval", approveAgain: "Approve",
+    pending: "Waiting for your answer.",
+    approved: "You've approved this account. Thank you!",
+    declined: "You've declined this account. It can only be used to keep track of cards.",
+    confirmWithdraw: "Withdraw your approval? The account won't be able to trade any more.",
+    missing: "This link doesn't work any more. The teen may have sent a new link, which replaces this one.",
+    failed: "This page couldn't be loaded right now. Try again in a moment.",
+    note: "Don't know this person? Just ignore the email, or write to us.",
+    privacy: "Privacy", rules: "Community Rules", pageTitle: "Parent approval · Slapshot"
+  };
+  document.documentElement.lang = fr ? "fr" : "en";
+  document.title = t.pageTitle;
+  const $ = id => document.getElementById(id);
+  $("eyebrow").textContent = t.eyebrow;
+  $("title").textContent = t.loading;
+  $("privacy").textContent = t.privacy;
+  $("rules").textContent = t.rules;
+
+  const code = decodeURIComponent(location.hash.slice(1));
+
+  async function rpc(name, args) {
+    const response = await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(args)
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    return await response.json();
+  }
+
+  function el(tag, text) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function message(text) {
+    $("title").textContent = text;
+    $("body").replaceChildren();
+    $("buttons").replaceChildren();
+    $("status").hidden = true;
+  }
+
+  function button(label, primary, action, question) {
+    const b = el("button", label);
+    if (primary) b.className = "primary";
+    b.addEventListener("click", async () => {
+      if (question && !confirm(question)) return;
+      for (const other of $("buttons").children) other.disabled = true;
+      try {
+        const status = await rpc("parent_decide", { code, decision: action });
+        if (!status) { message(t.missing); return; }
+        showStatus(status);
+      } catch (_) {
+        for (const other of $("buttons").children) other.disabled = false;
+        alert(t.failed);
+      }
+    });
+    return b;
+  }
+
+  function showStatus(status) {
+    const box = $("status");
+    box.hidden = false;
+    box.className = "status" + (status === "approved" ? " approved" : "");
+    box.textContent = t[status] || t.pending;
+    const buttons = $("buttons");
+    buttons.replaceChildren();
+    if (status === "approved") {
+      buttons.append(button(t.withdraw, false, "decline", t.confirmWithdraw));
+    } else if (status === "declined") {
+      buttons.append(button(t.approveAgain, false, "approve"));
+    } else {
+      buttons.append(button(t.approve, true, "approve"), button(t.decline, false, "decline"));
+    }
+  }
+
+  async function load() {
+    if (!/^[a-f0-9]{64}$/.test(code)) { message(t.missing); return; }
+    let data;
+    try { data = await rpc("parent_request", { code }); } catch (_) { message(t.failed); return; }
+    if (!data) { message(t.missing); return; }
+    const name = data.display_name || "";
+    $("title").textContent = t.title(name);
+    const body = $("body");
+    body.append(el("p", t.intro(name)), el("p", t.ifApproved));
+    const list = el("ul");
+    for (const point of t.points) list.append(el("li", point));
+    body.append(list);
+    $("note").textContent = t.note;
+    $("note").hidden = false;
+    showStatus(data.status);
+  }
+
+  load();
+  window.addEventListener("hashchange", () => location.reload());
+})();
+</script>
+</body>
+</html>
